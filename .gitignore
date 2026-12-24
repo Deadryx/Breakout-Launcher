@@ -1,0 +1,18 @@
+# Dépendances et sorties de build (régénérées par npm install / npm run dist)
+node_modules/
+dist/
+
+# Exécutables / installeurs et sauvegardes locales
+*.exe
+*.blockmap
+*.brkt
+*.log
+sauvegarde-avant-*/
+
+# Anciennes copies / dossiers volumineux hors source
+nova-launcher/
+Breakout Launcher/
+
+# Divers
+.DS_Store
+Thumbs.db

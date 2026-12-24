@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"breakouthost","version":"1.0.0","name":"Breakout","description":"Invite des amis sur ton monde depuis le menu Échap.","environment":"client","mixins":["breakouthost.mixins.json"],"depends":{"minecraft":"1.21.11","fabricloader":">=0.15.0"}}

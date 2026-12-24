@@ -1,0 +1,60 @@
+{
+  "name": "breakout-launcher",
+  "version": "0.3.3",
+  "description": "Launcher Minecraft lÃ©ger avec packs d'optimisation et HUD",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "release": "electron-builder --win nsis && node scripts/publish-release.js"
+  },
+  "keywords": [],
+  "author": "Breakout",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@xhayper/discord-rpc": "^1.5.1",
+    "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.11"
+  },
+  "productName": "Breakout Launcher",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.breakout.launcher",
+    "productName": "Breakout Launcher",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Deadryx",
+        "repo": "Breakout-Launcher",
+        "releaseType": "release"
+      }
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**",
+      "ingame/*.jar",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    }
+  }
+}
