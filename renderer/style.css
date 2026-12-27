@@ -231,3 +231,14 @@ input[type="color"] { cursor: pointer; }
 
 /* Fond uni (option « aucune image ») derrière le bouton Jouer */
 .art.plain { background: linear-gradient(135deg, var(--panel2) 0%, var(--bg) 72%); image-rendering: auto; }
+
+/* ───────── Sauvegardes, import, captures ───────── */
+.bk { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.bk .meta, .shotbig .meta { color: var(--dim); font-size: 12px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.shot { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; transition: border-color .15s; }
+.shot:hover, .shot:focus-visible { border-color: var(--acc); }
+.shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--side); }
+.shot span { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: 13px; } .shot small { color: var(--dim); white-space: nowrap; }
+.modal.shotbig { width: min(1100px, 92vw); } .shotbig img { display: block; width: 100%; max-height: 66vh; object-fit: contain; background: var(--side); border-radius: 6px; }
+.tile.quilt { background: #9722ff; color: #fff; border-color: #9722ff; } .tile.neoforge { background: #d7742f; color: #2a1507; border-color: #d7742f; }

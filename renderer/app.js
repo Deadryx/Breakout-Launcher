@@ -19,6 +19,7 @@ const ICONS = {
   sh: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   srv: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
   host: '<path d="M5 12.5a10 10 0 0 1 14 0M8 15.5a6 6 0 0 1 8 0M2 9.5a14.5 14.5 0 0 1 20 0"/><circle cx="12" cy="19" r="1.5"/>',
+  shots: '<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/>',
   play: '<path d="M7 4v16l13-8z" fill="currentColor"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
@@ -38,7 +39,7 @@ const envBadge = (env) => {
   if (!e) return `<span class="env env-unknown" title="Environnement inconnu">${ico('client')}${ico('srv')}</span>`;
   return `<span class="env env-${env}" title="${e.t}">${e.k.map(ico).join('')}</span>`;
 };
-const NAV = [['home', 'Jouer'], ['inst', 'Instances'], ['srv', 'Serveurs'], ['host', 'Héberger'], ['hud', 'HUD'], ['set', 'Paramètres']];
+const NAV = [['home', 'Jouer'], ['inst', 'Instances'], ['srv', 'Serveurs'], ['host', 'Héberger'], ['hud', 'HUD'], ['shots', 'Captures'], ['set', 'Paramètres']];
 const HUD_CODE = { all: 'HUD', armor: 'ARM', music: 'MUS', food: 'FD', f3: 'F3', doll: 'DL', effects: 'FX', inv: 'INV' };
 
 let S = null, page = 'home', prog = null, logs = [], versionsCache = null;
@@ -141,7 +142,7 @@ const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e)
 const sel = () => S.instances.find((i) => i.id === S.selected) || S.instances[0];
 const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' M' : n >= 1e3 ? (n / 1e3).toFixed(0) + ' k' : n);
 const isLegacy = (mc) => /^1\.([0-9]|1[0-2])(\.|$)/.test(mc);
-const hudKey = (i) => (i.loader === 'fabric' ? 'fabric' : i.loader === 'forge' && isLegacy(i.mc) ? 'legacy' : null);
+const hudKey = (i) => (i.loader === 'fabric' || i.loader === 'quilt' ? 'fabric' : i.loader === 'forge' && isLegacy(i.mc) ? 'legacy' : null);
 const tileFor = (m) => (m.icon ? `<img class="tile" src="${esc(m.icon)}" loading="lazy">` : `<div class="tile">${esc((m.title || '?')[0].toUpperCase())}</div>`);
 const gb = (mb) => (mb / 1024).toFixed(1) + ' Go';
 async function refresh() { S = await call('state'); applyTheme(S.settings.theme || DEFAULT_THEME, S.settings.accent || ''); ensureAvatarSkin(); render(); }
@@ -197,7 +198,7 @@ function render() {
   lastPage = page;
   m.classList.remove('enter');
   m.classList.toggle('home-page', page === 'home');
-  ({ home: renderHome, inst: renderInstances, content: renderContent, srv: renderServers, host: renderHost, hud: renderHud, set: renderSettings })[page](m);
+  ({ home: renderHome, inst: renderInstances, content: renderContent, srv: renderServers, host: renderHost, hud: renderHud, shots: renderShots, set: renderSettings })[page](m);
   if (changed) { void m.offsetWidth; m.classList.add('enter'); }
   const i0 = sel();
   $('#status').innerHTML = `<span>Prêt</span><i>•</i><span>Mémoire allouée : ${gb((i0 && i0.ram) || S.settings.ram)} / ${Math.round(S.sysRam / 1024)} Go</span><i>•</i><span>Java : fourni par Mojang</span><i>•</i><span>Version ${esc((upd && upd.current) || '0.2.0')}</span>${updateSeg()}`;
@@ -216,7 +217,7 @@ const doPlay = guard(async (server) => {
   const i = sel();
   if (!S.account) { page = 'set'; render(); throw new Error('Choisissez d’abord un compte.'); }
   logs = []; prog = { task: 'play', label: 'Préparation…', pct: 0 }; render();
-  try { await call('play', i.id, server); } finally { prog = null; await refresh(); }
+  try { for (const w of await call('play', i.id, server)) toast(w, true); } finally { prog = null; await refresh(); }
 });
 
 // ───────────── Bannière pixel (générée une fois) ─────────────
@@ -251,7 +252,7 @@ function makeArt() {
   return artURL;
 }
 const ago = (t) => { if (!t) return 'Jamais lancé'; const m = Math.floor((Date.now() - t) / 60000); if (m < 1) return 'Joué à l’instant'; if (m < 60) return `Joué il y a ${m} min`; const h = Math.floor(m / 60); if (h < 24) return `Joué il y a ${h} h`; return `Joué il y a ${Math.floor(h / 24)} j`; };
-const LOADER = { fabric: ['fabric', 'FAB', 'Fabric'], forge: ['forge', 'FRG', 'Forge'], vanilla: ['vanilla', 'VAN', 'Vanilla'] };
+const LOADER = { fabric: ['fabric', 'FAB', 'Fabric'], forge: ['forge', 'FRG', 'Forge'], quilt: ['quilt', 'QLT', 'Quilt'], neoforge: ['neoforge', 'NEO', 'NeoForge'], vanilla: ['vanilla', 'VAN', 'Vanilla'] };
 
 // ───────────── Accueil ─────────────
 function renderHome(m) {
@@ -267,7 +268,7 @@ function renderHome(m) {
       <div class="shade"></div>
       <div class="hero-l">
         <h1>${esc(i.name)}</h1>
-        <div class="tagline">Minecraft ${esc(i.mc)} · ${L[2]}</div>
+        <div class="tagline">Minecraft ${esc(i.mc)} · ${L[2]}${played(i.playTime) ? ` · ${played(i.playTime)} de jeu` : ''}</div>
         <div class="playrow">
           ${running ? `<button class="play stop" id="stop"><b>ARRÊTER</b><small>Le jeu est en cours</small></button>`
           : `<button class="play" id="play" ${p ? 'disabled' : ''}><b>JOUER</b><small id="plabel">${p ? esc(p.label) : `${L[2]} ${esc(i.mc)} · ${i.mods.length} mods`}</small>${p ? `<div class="pbar"><i id="pbar" style="width:${p.pct * 100}%"></i></div>` : ''}</button>`}
@@ -285,7 +286,7 @@ function renderHome(m) {
       const packs = (x.packs || []).map((k) => (S.packs[k] || {}).name).filter(Boolean);
       return `<div class="icard ${x.id === i.id ? 'sel' : ''}" data-ic="${x.id}">${x.imageUrl ? `<div class="cover" style="background-image:url(${x.imageUrl})"></div>` : ''}<div class="top"><span class="tile ${X[0]}">${X[1]}</span><div><b>${esc(x.name)}</b><span class="n">${x.mods.length} mods installés</span></div></div><hr>
         <div class="l">${ico('gear')}${esc(packs.length ? packs.join(' · ') : x.loader === 'vanilla' ? 'Version officielle' : 'Aucun pack')}</div>
-        <div class="l ${x.lastPlayed ? '' : 'ok'}">${ico(x.lastPlayed ? 'clock' : 'check')}${x.lastPlayed ? ago(x.lastPlayed) : 'Prêt'}</div>
+        <div class="l ${x.lastPlayed ? '' : 'ok'}">${ico(x.lastPlayed ? 'clock' : 'check')}${x.lastPlayed ? ago(x.lastPlayed) : 'Prêt'}${played(x.playTime) ? ` · ${played(x.playTime)} de jeu` : ''}</div>
         <span class="go" data-go="${x.id}" title="Jouer">${ico('play')}</span></div>`;
     }).join('') || '<div class="empty" style="grid-column:1/-1">Aucune instance.</div>'}</div>`
     : `<div class="empty"><h1>Bienvenue</h1><p class="sub" style="margin:8px 0 20px">Créez votre première instance pour commencer.</p><div class="row" style="justify-content:center"><button class="btn" id="speed">⏱️ Instance Speedrun 1.16.1</button><button class="btn pri" id="new">Créer une instance</button></div></div>`;
@@ -329,7 +330,7 @@ async function toggleHud(h, i, on) {
 // ───────────── Instances ─────────────
 function renderInstances(m) {
   m.innerHTML = `
-    <div class="head"><div><h1>Instances</h1><p class="sub">Chaque instance a ses versions, mods et réglages.</p></div><div class="row"><button class="btn" id="imp">Importer un modpack</button><button class="btn pri" id="new">+ Nouvelle instance</button></div></div>
+    <div class="head"><div><h1>Instances</h1><p class="sub">Chaque instance a ses versions, mods et réglages.</p></div><div class="row"><button class="btn" id="imp">Importer</button><button class="btn pri" id="new">+ Nouvelle instance</button></div></div>
     <div class="grid">
       ${S.instances.map((i) => `
         <div class="card inst ${i.id === S.selected ? 'sel' : ''}" data-id="${i.id}">${i.imageUrl ? `<div class="cover" style="background-image:url(${i.imageUrl})"></div>` : ''}
@@ -341,7 +342,7 @@ function renderInstances(m) {
       <button class="card new inst" id="new2"><div><b>+</b>Nouvelle instance</div></button>
     </div>`;
   $('#new').onclick = $('#new2').onclick = openCreate;
-  $('#imp').onclick = importPack;
+  $('#imp').onclick = openImport;
   m.querySelectorAll('.inst[data-id]').forEach((el) => {
     const id = el.dataset.id;
     el.onclick = guard(async (e) => {
@@ -382,10 +383,13 @@ function renderContent(m) {
     <div class="row wrap" style="margin-bottom:14px;gap:12px">
       <div class="tabs">${[['all', , 'Tout'], ...TYPES].map(([k, , l]) => `<button class="tab ${v.type === k ? 'on' : ''}" data-ct="${k}">${l} (${count(k)})</button>`).join('')}</div>
       ${v.type === 'all' ? '' : `<div class="tabs"><button class="tab ${v.mode === 'inst' ? 'on' : ''}" data-cm="inst">Installés (${count(v.type)})</button><button class="tab ${v.mode === 'browse' ? 'on' : ''}" data-cm="browse">Parcourir</button></div>`}
+      <div class="row" style="margin-left:auto">${i.mods.length ? '<button class="btn sm" id="ct-up">Mises à jour</button>' : ''}<button class="btn sm" id="ct-bk">Sauvegardes</button></div>
     </div>
     <div id="ct-body"></div>`;
   $('#ct-back').onclick = () => { page = 'inst'; render(); };
   $('#ct-edit').onclick = () => openEdit(i.id);
+  if ($('#ct-up')) $('#ct-up').onclick = () => openUpdates(i.id);
+  $('#ct-bk').onclick = () => openBackups(i.id);
   $('#ct-play').onclick = () => { page = 'home'; doPlay(); };
   m.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { v.type = b.dataset.ct; v.mode = 'inst'; render(); }));
   m.querySelectorAll('[data-cm]').forEach((b) => (b.onclick = () => { v.mode = b.dataset.cm; render(); }));
@@ -459,10 +463,11 @@ async function openEdit(id) {
       <label class="f">Mémoire (RAM)</label>
       <label class="row" style="color:var(--mute);margin-bottom:8px"><input type="checkbox" id="e-gram" ${f.ram ? '' : 'checked'}> Utiliser la valeur globale (${gbm(S.settings.ram)})</label>
       <div class="row" style="${f.ram ? '' : 'opacity:.4;pointer-events:none'}"><input type="range" id="e-ram" min="1024" max="${Math.max(4096, Math.min(32768, S.sysRam))}" step="512" value="${f.ram || S.settings.ram}"><b id="e-ramv" style="min-width:64px;text-align:right">${gbm(f.ram || S.settings.ram)}</b></div>
+      <div class="hint">Conseillé pour cette instance : ${gbm(cur.ramAdvice)} ${(f.ram || S.settings.ram) === cur.ramAdvice ? '✓' : '<button class="btn sm" id="e-adv" style="margin-left:6px">Appliquer</button>'}</div>
       <label class="f">Arguments JVM supplémentaires</label><input class="input" id="e-jvm" value="${esc(f.jvmArgs)}" placeholder="-Dexemple=1">
       <label class="row" style="margin-top:14px;color:var(--mute)"><input type="checkbox" id="e-fs" ${f.fullscreen ? 'checked' : ''}> Lancer en plein écran</label>
       <div class="row wrap" style="justify-content:space-between;margin-top:22px">
-        <div class="row wrap"><button class="btn sm" id="e-folder">Ouvrir le dossier</button><button class="btn sm" id="e-asdef" title="Réutiliser ces réglages pour les futures instances">Définir par défaut</button><button class="btn sm" id="e-exp">Exporter (.brkt)</button><button class="btn sm danger" id="e-del">Supprimer</button></div>
+        <div class="row wrap"><button class="btn sm" id="e-folder">Ouvrir le dossier</button><button class="btn sm" id="e-asdef" title="Réutiliser ces réglages pour les futures instances">Définir par défaut</button><button class="btn sm" id="e-dup">Dupliquer</button><button class="btn sm" id="e-exp">Exporter (.brkt)</button><button class="btn sm danger" id="e-del">Supprimer</button></div>
         <div class="row"><button class="btn" id="e-cancel">Annuler</button><button class="btn pri" id="e-ok">Enregistrer</button></div>
       </div></div></div>`;
     $('#e-name').oninput = (e) => (f.name = e.target.value);
@@ -471,6 +476,9 @@ async function openEdit(id) {
     $('#e-java').onchange = (e) => { const j = javas.find((x) => key(x) === e.target.value); f.java = { type: j.type, value: j.value }; draw(); };
     $('#e-gram').onchange = (e) => { f.ram = e.target.checked ? 0 : S.settings.ram; draw(); };
     $('#e-ram').oninput = (e) => { f.ram = +e.target.value; $('#e-ramv').textContent = gbm(f.ram); };
+    $('#e-ram').onchange = draw;
+    if ($('#e-adv')) $('#e-adv').onclick = () => { f.ram = cur.ramAdvice; draw(); };
+    $('#e-dup').onclick = () => openDuplicate(id);
     $('#e-img').onclick = guard(async () => { f.name = $('#e-name').value; if (await call('instance:image', id)) { S = await call('state'); draw(); } });
     $('#e-imgrm').onclick = guard(async () => { await call('instance:image:clear', id); S = await call('state'); draw(); });
     $('#e-folder').onclick = () => call('instance:folder', id);
@@ -484,7 +492,7 @@ async function openEdit(id) {
       try { const r = await call('pack:export', id); if (r) toast('Modpack exporté ! Envoie le fichier .brkt à tes amis.'); }
       finally { prog = null; b.disabled = false; b.textContent = 'Exporter (.brkt)'; }
     });
-    $('#e-del').onclick = guard(async () => { if (confirm('Supprimer cette instance et ses mods ?')) { await call('instance:delete', id); root.innerHTML = ''; toast('Instance supprimée'); await refresh(); } });
+    $('#e-del').onclick = guard(async () => { if (confirm('Supprimer définitivement cette instance, ses mods, ses mondes et leurs sauvegardes ?')) { await call('instance:delete', id); root.innerHTML = ''; toast('Instance supprimée'); await refresh(); } });
     $('#e-cancel').onclick = async () => { root.innerHTML = ''; await refresh(); };
     $('#e-ok').onclick = guard(async () => {
       await call('instance:update', id, { name: f.name.trim() || cur.name, ram: f.ram || null, jvmArgs: f.jvmArgs.trim(), fullscreen: f.fullscreen, java: f.java });
@@ -496,6 +504,12 @@ async function openEdit(id) {
 const gbm = (mb) => (mb / 1024).toFixed(1) + ' Go';
 
 // ───────────── Création d'instance ─────────────
+/** Loaders proposés selon la version : Fabric et Quilt dès 1.14, NeoForge dès 1.20.1. */
+function loaderOk(l, mc) {
+  const m = /^1\.(\d+)(?:\.(\d+))?/.exec(mc);
+  if (l === 'fabric' || l === 'quilt') return !isLegacy(mc);
+  return l !== 'neoforge' || !m || +m[1] > 20 || (+m[1] === 20 && +(m[2] || 0) >= 1);
+}
 async function openCreate(_e, mcWanted) {
   if (!versionsCache) versionsCache = await call('versions').catch((e) => { toast(e.message, true); return []; });
   const f = { name: '', mc: mcWanted && versionsCache.some((v) => v.id === mcWanted) ? mcWanted : versionsCache.some((v) => v.id === '1.21.11') ? '1.21.11' : versionsCache.find((v) => v.type === 'release')?.id, loader: 'fabric', packs: new Set(['perf', 'hud']), snaps: !!mcWanted && versionsCache.some((v) => v.id === mcWanted && v.type !== 'release') };
@@ -504,7 +518,7 @@ async function openCreate(_e, mcWanted) {
   const draw = () => {
     const list = versionsCache.filter((v) => f.snaps || v.type === 'release');
     const legacy = isLegacy(f.mc);
-    if (legacy && f.loader === 'fabric') f.loader = 'forge';
+    if (!loaderOk(f.loader, f.mc)) f.loader = legacy ? 'forge' : 'fabric';
     root.innerHTML = `<div class="ov"><div class="modal">
       <h1>Nouvelle instance</h1><p class="sub">Choisissez une version, un loader et les packs de mods.</p>
       <label class="f">Nom</label><input class="input" id="c-name" placeholder="Minecraft ${esc(f.mc)}" value="${esc(f.name)}">
@@ -513,7 +527,7 @@ async function openCreate(_e, mcWanted) {
       <select class="input" id="c-mc" style="margin-top:8px">${list.map((v) => `<option ${v.id === f.mc ? 'selected' : ''}>${v.id}</option>`).join('')}</select>
       <label style="display:flex;gap:8px;margin-top:8px;color:var(--mute);font-size:13px"><input type="checkbox" id="c-snap" ${f.snaps ? 'checked' : ''}> Afficher les snapshots</label>
       <label class="f">Loader</label>
-      <div class="seg">${['vanilla', 'fabric', 'forge'].map((l) => `<button data-l="${l}" class="${f.loader === l ? 'on' : ''}" ${l === 'fabric' && legacy ? 'disabled' : ''}>${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
+      <div class="seg">${Object.entries(LOADER_NAME).map(([l, n]) => `<button data-l="${l}" class="${f.loader === l ? 'on' : ''}" ${loaderOk(l, f.mc) ? '' : 'disabled'}>${n}</button>`).join('')}</div>
       <label class="f">Packs de mods ${f.loader === 'vanilla' ? '(indisponible en vanilla)' : ''}</label>
       <div class="packs">${Object.entries(S.packs).map(([k, p]) => `<button class="pack ${f.packs.has(k) && f.loader !== 'vanilla' ? 'on' : ''} ${f.loader === 'vanilla' ? 'dis' : ''}" data-pk="${k}"><span class="tile">${esc(p.name.slice(0, 3).toUpperCase())}</span><span><b>${p.name}</b><small>${esc(p.desc)}</small></span></button>`).join('')}</div>
       <div id="c-prog" style="margin-top:18px;display:none"><div class="row" style="justify-content:space-between;color:var(--mute);font-size:13px;margin-bottom:6px"><span id="c-label"></span><span id="c-pct"></span></div><div class="progress"><i id="c-bar"></i></div></div>
@@ -586,7 +600,7 @@ function renderBrowse(body, i, kind) {
       <input class="input" id="m-q" style="flex:1;min-width:200px" placeholder="${K.ph}" value="${esc(v.q)}">
     </div>
     ${vanilla ? '<div class="banner">Cette instance est en <b>vanilla</b> : crée une instance Fabric ou Forge pour utiliser des mods.</div>' : ''}
-    ${kind === 'sh' && !hasShaderMod(i) ? `<div class="banner row" style="justify-content:space-between"><span>${i.loader === 'vanilla' ? 'Les shaders ne marchent pas en <b>vanilla</b> : utilise une instance Fabric ou Forge.' : i.loader === 'forge' && isLegacy(i.mc) ? 'Sur cette version, les shaders ont besoin d’<b>OptiFine</b>, à ajouter dans le dossier mods.' : `Cette instance a besoin d’<b>${i.loader === 'forge' ? 'Oculus' : 'Iris'}</b> pour afficher les shaders.`}</span>${i.loader === 'vanilla' || (i.loader === 'forge' && isLegacy(i.mc)) ? '' : '<button class="btn pri sm" id="m-iris">Installer</button>'}</div>` : ''}
+    ${kind === 'sh' && !hasShaderMod(i) ? `<div class="banner row" style="justify-content:space-between"><span>${i.loader === 'vanilla' ? 'Les shaders ne marchent pas en <b>vanilla</b> : utilise une instance Fabric ou Forge.' : i.loader === 'forge' && isLegacy(i.mc) ? 'Sur cette version, les shaders ont besoin d’<b>OptiFine</b>, à ajouter dans le dossier mods.' : `Cette instance a besoin d’<b>${i.loader === 'forge' || (i.loader === 'neoforge' && i.mc === '1.20.1') ? 'Oculus' : 'Iris'}</b> pour afficher les shaders.`}</span>${i.loader === 'vanilla' || (i.loader === 'forge' && isLegacy(i.mc)) ? '' : '<button class="btn pri sm" id="m-iris">Installer</button>'}</div>` : ''}
     <div id="m-list" class="list"></div><div id="m-pages" class="pages"></div>`;
   if ($('#m-iris')) $('#m-iris').onclick = guard(async () => {
     const b = $('#m-iris'); b.disabled = true; b.textContent = 'Installation…';
@@ -767,6 +781,13 @@ function renderSettings(m) {
       <label class="f">Arguments JVM supplémentaires</label><input class="input" id="jvm" value="${esc(s.jvmArgs)}" placeholder="-Dexemple=1">
       <label class="f">Chemin Java personnalisé (optionnel)</label><input class="input" id="java" value="${esc(s.javaPath)}" placeholder="Laisser vide : Java fourni par Mojang">
     </div>
+    <div class="sect">Sauvegardes des mondes</div>
+    <div class="card">
+      <label class="row" style="color:var(--mute)"><input type="checkbox" id="bk-on" ${s.backup !== false ? 'checked' : ''}> Sauvegarder les mondes modifiés avant chaque lancement</label>
+      <label class="f">Sauvegardes gardées par monde</label>
+      <div class="seg" style="max-width:240px">${[3, 5, 10].map((n) => `<button data-keep="${n}" class="${s.backupKeep === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="hint">Pour restaurer un monde : ouvre l’instance, puis « Sauvegardes ».</div>
+    </div>
     <div class="sect">CurseForge</div>
     <div class="card"><p class="sub" style="margin:0 0 10px">Une clé API gratuite est requise pour parcourir CurseForge (Modrinth fonctionne sans clé).</p>
       <div class="row"><input class="input" id="cf" type="password" value="${esc(s.curseforgeKey)}" placeholder="Clé API CurseForge"><button class="btn" id="cf-get">Obtenir une clé</button></div></div>
@@ -794,6 +815,9 @@ function renderSettings(m) {
   $('#java').onchange = (e) => call('settings:set', { javaPath: e.target.value });
   $('#cf').onchange = (e) => call('settings:set', { curseforgeKey: e.target.value.trim() }).then(() => toast('Clé enregistrée'));
   $('#cf-get').onclick = () => call('open', 'https://console.curseforge.com/');
+
+  $('#bk-on').onchange = guard(async (e) => { S.settings.backup = e.target.checked; await call('settings:set', { backup: e.target.checked }); });
+  m.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = guard(async () => { S.settings.backupKeep = +b.dataset.keep; await call('settings:set', { backupKeep: +b.dataset.keep }); await keepScroll(async () => render()); })));
 
   // Apparence
   m.querySelectorAll('[data-th]').forEach((b) => (b.onclick = guard(async () => {
@@ -833,10 +857,10 @@ nova.on('log', ({ line }) => {
   const c = $('#console');
   if (c) { if (logs.length === 1) c.innerHTML = ''; c.insertAdjacentHTML('beforeend', logLine(line)); c.scrollTop = c.scrollHeight; }
 });
-nova.on('exit', async ({ code }) => {
+nova.on('exit', async ({ id, code, crash }) => {
   logs.push(`— Jeu fermé (code ${code}) —`);
-  if (code && code !== 0) toast(`Le jeu s'est arrêté (code ${code}). Voir Réglages › Console.`, true);
   await refresh();
+  if (crash) showCrash(id, crash); else if (code) toast(`Le jeu s'est arrêté (code ${code}). Voir Réglages › Console.`, true);
 });
 
 nova.on('update', (u) => {

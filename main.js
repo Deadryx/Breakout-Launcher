@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, Notification, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Notification, net, clipboard, ClipboardItem, nativeImage } = require('electron');
 const path = require('path');
 const { autoUpdater } = require('electron-updater');
 const { Service } = require('./lib/service');
@@ -202,15 +202,38 @@ app.whenReady().then(() => {
       const ev = InGame.readLog(line);
       if (ev && ev.open) openLive(inst, ev.open); else if (ev) closeLive(id);
     };
-    await svc.play(id, progress('play'), onLog, (code) => {
+    let over = false;
+    const warnings = await svc.play(id, progress('play'), onLog, (code, crash) => {
+      over = true;
       closeLive(id);
       presence.set(IDLE_PRESENCE);
-      send('exit', { id, code });
+      lastReport = crash && crash.report;
+      send('exit', { id, code, crash });
       if (win && !win.isDestroyed() && svc.db.settings.minimizeOnPlay) { win.restore(); win.focus(); }
     }, server, InGame.prepare(svc.root, inst, bridge));
+    if (over) return warnings;
     presence.set({ details: `Joue à Minecraft ${inst.mc}`, state: inst.name, startTimestamp: Date.now() });
-    if (svc.db.settings.minimizeOnPlay) setTimeout(() => win && !win.isDestroyed() && win.minimize(), 4000);
+    if (svc.db.settings.minimizeOnPlay) setTimeout(() => !over && win && !win.isDestroyed() && win.minimize(), 4000);
+    return warnings;
   });
+  let lastReport = null; // seul fichier que la fenêtre peut faire ouvrir
+  handle('crash:report', () => { if (lastReport) return shell.openPath(lastReport); });
+
+  handle('backup:list', (id) => svc.backups(id));
+  handle('backup:now', (id) => svc.backupNow(id, progress('task')));
+  handle('backup:restore', (id, w, s) => svc.backupRestore(id, w, s, progress('task')));
+  handle('backup:remove', (id, w, s) => svc.backupRemove(id, w, s));
+  handle('updates:check', (id) => svc.updatesCheck(id));
+  handle('updates:apply', (id, files) => svc.updatesApply(id, files, progress('task')));
+  handle('updates:rollback', (id) => svc.updatesRollback(id));
+  handle('instance:duplicate', (id, o) => svc.duplicate(id, o, progress('task')));
+  handle('modrinth:list', () => svc.modrinthList());
+  handle('modrinth:import', (p) => svc.modrinthImport(p, progress('task')));
+  handle('shots:list', () => svc.shots());
+  handle('shots:copy', (id, f) => { const i = nativeImage.createFromPath(svc.shotPath(id, f)); if (i.isEmpty()) throw new Error('Image illisible'); return clipboard.write([new ClipboardItem({ 'image/png': new Blob([i.toPNG()], { type: 'image/png' }) })]); });
+  handle('shots:show', (id, f) => shell.showItemInFolder(svc.shotPath(id, f)));
+  handle('shots:trash', (id, f) => shell.trashItem(svc.shotPath(id, f)));
+  handle('copy', (t) => clipboard.writeText(String(t).slice(0, 20000)));
   handle('skin', () => svc.skin());
   handle('java:list', () => svc.javaList());
   handle('instance:image', async (id) => {
