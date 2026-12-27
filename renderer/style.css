@@ -242,3 +242,6 @@ input[type="color"] { cursor: pointer; }
 .shot span { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: 13px; } .shot small { color: var(--dim); white-space: nowrap; }
 .modal.shotbig { width: min(1100px, 92vw); } .shotbig img { display: block; width: 100%; max-height: 66vh; object-fit: contain; background: var(--side); border-radius: 6px; }
 .tile.quilt { background: #9722ff; color: #fff; border-color: #9722ff; } .tile.neoforge { background: #d7742f; color: #2a1507; border-color: #d7742f; }
+
+.plan { padding-left: 20px; } .plan li { margin: 4px 0; }
+.brcard { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

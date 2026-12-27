@@ -20,6 +20,7 @@ const ICONS = {
   srv: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
   host: '<path d="M5 12.5a10 10 0 0 1 14 0M8 15.5a6 6 0 0 1 8 0M2 9.5a14.5 14.5 0 0 1 20 0"/><circle cx="12" cy="19" r="1.5"/>',
   shots: '<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/>',
+  bedrock: '<path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/>',
   play: '<path d="M7 4v16l13-8z" fill="currentColor"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
@@ -39,7 +40,7 @@ const envBadge = (env) => {
   if (!e) return `<span class="env env-unknown" title="Environnement inconnu">${ico('client')}${ico('srv')}</span>`;
   return `<span class="env env-${env}" title="${e.t}">${e.k.map(ico).join('')}</span>`;
 };
-const NAV = [['home', 'Jouer'], ['inst', 'Instances'], ['srv', 'Serveurs'], ['host', 'Héberger'], ['hud', 'HUD'], ['shots', 'Captures'], ['set', 'Paramètres']];
+const NAV = [['home', 'Jouer'], ['inst', 'Instances'], ['bedrock', 'Bedrock'], ['srv', 'Serveurs'], ['host', 'Héberger'], ['hud', 'HUD'], ['shots', 'Captures'], ['set', 'Paramètres']];
 const HUD_CODE = { all: 'HUD', armor: 'ARM', music: 'MUS', food: 'FD', f3: 'F3', doll: 'DL', effects: 'FX', inv: 'INV' };
 
 let S = null, page = 'home', prog = null, logs = [], versionsCache = null;
@@ -198,7 +199,7 @@ function render() {
   lastPage = page;
   m.classList.remove('enter');
   m.classList.toggle('home-page', page === 'home');
-  ({ home: renderHome, inst: renderInstances, content: renderContent, srv: renderServers, host: renderHost, hud: renderHud, shots: renderShots, set: renderSettings })[page](m);
+  ({ home: renderHome, inst: renderInstances, content: renderContent, srv: renderServers, host: renderHost, hud: renderHud, shots: renderShots, bedrock: renderBedrock, set: renderSettings })[page](m);
   if (changed) { void m.offsetWidth; m.classList.add('enter'); }
   const i0 = sel();
   $('#status').innerHTML = `<span>Prêt</span><i>•</i><span>Mémoire allouée : ${gb((i0 && i0.ram) || S.settings.ram)} / ${Math.round(S.sysRam / 1024)} Go</span><i>•</i><span>Java : fourni par Mojang</span><i>•</i><span>Version ${esc((upd && upd.current) || '0.2.0')}</span>${updateSeg()}`;
@@ -280,7 +281,7 @@ function renderHome(m) {
       <div class="skincard"><div class="cap">SKIN DU JOUEUR</div><div class="nm">${esc(S.account ? S.account.name : 'Aucun compte')}</div><div class="skinslot"></div>
         <div class="acts"><button class="btn ${viewer && viewer.autoRotate ? 'on' : ''}" id="rot">Rotation 3D</button><button class="btn" id="skin">Changer le skin</button></div></div>
     </div>
-    <div class="secthead"><h2>Mes instances</h2><div class="row"><button class="btn" id="speed">⏱️ Speedrun 1.16.1</button><button class="btn pri" id="new">+ Créer une instance</button></div></div>
+    <div class="secthead"><h2>Mes instances</h2><div class="row"><button class="btn" data-p="bedrock">Jouer à Bedrock</button><button class="btn" id="speed">⏱️ Speedrun 1.16.1</button><button class="btn pri" id="new">+ Créer une instance</button></div></div>
     <div class="igrid list">${S.instances.map((x) => {
       const X = LOADER[x.loader] || LOADER.vanilla;
       const packs = (x.packs || []).map((k) => (S.packs[k] || {}).name).filter(Boolean);
@@ -857,11 +858,13 @@ nova.on('log', ({ line }) => {
   const c = $('#console');
   if (c) { if (logs.length === 1) c.innerHTML = ''; c.insertAdjacentHTML('beforeend', logLine(line)); c.scrollTop = c.scrollHeight; }
 });
-nova.on('exit', async ({ id, code, crash }) => {
+nova.on('exit', async ({ code, crashed }) => {
   logs.push(`— Jeu fermé (code ${code}) —`);
   await refresh();
-  if (crash) showCrash(id, crash); else if (code) toast(`Le jeu s'est arrêté (code ${code}). Voir Réglages › Console.`, true);
+  if (crashed) toast('Le jeu a planté. Recherche de la cause…', true); else if (code) toast(`Le jeu s'est arrêté (code ${code}). Voir Réglages › Console.`, true);
 });
+
+nova.on('crash', async ({ id, crash }) => { await refresh(); showCrash(id, crash); });
 
 nova.on('update', (u) => {
   upd = u;

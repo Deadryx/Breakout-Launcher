@@ -19,20 +19,33 @@ async function withProgress(title, sub, fn) {
 function showCrash(id, c) {
   const i = S.instances.find((x) => x.id === id);
   if (!i) return;
-  const root = modal(`<h1>${esc(c.title)}</h1><p class="sub">${esc(i.name)} · Minecraft ${esc(i.mc)}</p>
-    <p style="margin-top:14px">${esc(c.text)}</p>
-    ${c.mods.length ? `<div class="list" style="margin-top:12px">${c.mods.map((m, n) => `<div class="mod">${tileFor(m)}<div><b>${esc(m.title)}</b><div class="meta">${esc(m.file)}</div></div><button class="btn sm pri" data-off="${n}">Désactiver</button></div>`).join('')}</div>` : ''}
+  const when = { lancement: 'Pendant le lancement du jeu', menu: 'Dans le menu du jeu', monde: c.world ? `À l’ouverture du monde « ${c.world} »` : 'À l’ouverture d’un monde ou d’un serveur', jeu: c.world ? `En jouant dans « ${c.world} »` : 'En pleine partie' }[c.phase] || '';
+  const plan = c.plan || [];
+  const root = modal(`<h1>${esc(c.title)}</h1><p class="sub">${esc(when)} · ${esc(i.name)} (${esc(i.mc)})</p>
+    <p style="margin-top:14px">${esc(c.cause === 'conflit' && plan.length ? 'Il manque un mod, ou l’un d’eux n’est pas à la bonne version.' : c.text)}</p>
+    ${c.mods.length ? `<div class="list" style="margin-top:12px">${c.mods.map((m, n) => `<div class="mod">${tileFor(m)}<div><b>${esc(m.title)}</b><div class="meta">${esc(m.file)}</div></div><button class="btn sm" data-off="${n}">Désactiver</button></div>`).join('')}</div>` : ''}
     ${c.details.length ? `<div class="console" style="height:auto;max-height:160px">${c.details.map(esc).join('\n')}</div>` : ''}
+    ${plan.length ? `<div class="sect">Réparation proposée</div><ul class="plan">${plan.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <div class="hint">${c.running ? 'Le jeu sera fermé d’abord. ' : ''}Tes mondes sont sauvegardés avant de toucher aux mods. Si ça ne suffit pas, la réparation suivante essaiera autre chose.</div>`
+      : c.cause === 'gpu' || c.cause === 'natif' ? '' : '<div class="hint">Aucune réparation automatique n’est possible pour ce plantage.</div>'}
     <div class="row wrap" style="justify-content:space-between;margin-top:22px">
       <div class="row">${c.report ? '<button class="btn sm" id="x-rep">Ouvrir le rapport</button>' : ''}<button class="btn sm" id="x-copy">Copier les détails</button></div>
-      <div class="row">${c.ram ? `<button class="btn pri" id="x-ram">Passer à ${gb(c.ram)}</button>` : ''}<button class="btn" id="x-close">Fermer</button></div></div>`);
+      <div class="row"><button class="btn" id="x-close">Fermer</button>${plan.length ? '<button class="btn pri" id="x-fix">Réparer et relancer</button>' : ''}</div></div>`);
+  if ($('#x-fix')) $('#x-fix').onclick = async () => {
+    const r = await withProgress('Réparation en cours', i.name, () => call('crash:repair', id));
+    await refresh();
+    if (!r) return;
+    for (const f of r.failed) toast(f, true);
+    if (!r.done.length) return;
+    toast('Réparé. Le jeu redémarre…');
+    await call('select', id); page = 'home'; await refresh(); doPlay();
+  };
   $('#x-close').onclick = closeModal;
   if ($('#x-rep')) $('#x-rep').onclick = guard(() => call('crash:report'));
   $('#x-copy').onclick = guard(async () => {
     await call('copy', [`Minecraft ${i.mc} · ${i.loader} · ${i.mods.length} mods · code ${c.code}`, c.title, c.text, ...c.details, '', ...logs.slice(-60)].join('\n'));
     toast('Détails copiés');
   });
-  if ($('#x-ram')) $('#x-ram').onclick = guard(async () => { await call('instance:update', id, { ram: c.ram }); closeModal(); toast(`Mémoire de l’instance : ${gb(c.ram)}`); await refresh(); });
   root.querySelectorAll('[data-off]').forEach((b) => (b.onclick = guard(async () => {
     const m = c.mods[b.dataset.off], cur = S.instances.find((x) => x.id === id)?.mods.find((x) => x.file === m.file);
     if (cur && cur.enabled) await call('mods:toggle', id, m.file);
@@ -40,6 +53,40 @@ function showCrash(id, c) {
     await refresh();
   })));
 }
+
+// ───────────── Minecraft Bedrock ─────────────
+let BR = null;
+const BEDROCK_SERVERS = [['The Hive', 'geo.hivebedrock.network'], ['CubeCraft', 'mco.cubecraft.net'], ['Lifeboat', 'mco.lbsg.net']];
+function renderBedrock(m) {
+  if (!BR) {
+    m.innerHTML = '<div class="head"><div><h1>Minecraft Bedrock</h1><p class="sub">Recherche du jeu…</p></div></div>';
+    call('bedrock:state', true).then((s) => { BR = s; if (page === 'bedrock') render(); }).catch((e) => toast(e.message, true));
+    return;
+  }
+  const main = BR.editions.find((e) => e.key === 'release'), beta = BR.editions.find((e) => e.key === 'preview');
+  const key = main.installed || !beta.installed ? 'release' : 'preview', cur = key === 'release' ? main : beta;
+  const st = BR.stats, dis = cur.installed ? '' : 'disabled';
+  m.innerHTML = `<div class="head"><div><h1>Minecraft Bedrock</h1><p class="sub">Le jeu officiel de Microsoft, pour jouer avec les amis sur console et mobile.</p></div><button class="btn" id="br-re">Actualiser</button></div>
+    <div class="card brcard"><div><h2>${esc(cur.name)}</h2><p class="sub">${cur.installed ? `Version ${esc(cur.version)}${st && played(st.playTime) ? ` · ${played(st.playTime)} de jeu` : ''}${st && st.lastPlayed ? ` · ${ago(st.lastPlayed)}` : ''}` : 'Pas installé sur ce PC. Il s’achète et s’installe depuis le Microsoft Store.'}</p></div>
+      ${cur.installed ? `<button class="play" id="br-play" ${BR.running ? 'disabled' : ''}><b>${BR.running ? 'EN JEU' : 'JOUER'}</b><small>${BR.running ? 'Lancé' : 'Bedrock ' + esc(cur.version)}</small></button>` : '<button class="btn pri" id="br-store">Ouvrir le Microsoft Store</button>'}</div>
+    ${key === 'release' && beta.installed ? `<div class="card brcard" style="margin-top:12px"><div><h2>${esc(beta.name)}</h2><p class="sub">Version ${esc(beta.version)}</p></div><button class="btn" id="br-beta" ${BR.running ? 'disabled' : ''}>Jouer</button></div>` : ''}
+    <div class="sect">Serveurs Bedrock</div>
+    <div class="row" style="margin-bottom:12px"><input class="input" id="br-addr" placeholder="Adresse (port 19132 par défaut)" style="max-width:360px"><button class="btn pri" id="br-join" ${dis}>Rejoindre</button></div>
+    ${BEDROCK_SERVERS.map(([n, a]) => `<div class="card srvrow"><div class="tile">${esc(n[0])}</div><div><b>${esc(n)}</b><div class="meta">${esc(a)}</div></div><span></span><button class="btn sm" data-bs="${esc(a)}" ${dis}>Rejoindre</button></div>`).join('')}
+    <div class="sect">Packs et mondes</div>
+    <div class="card brcard"><span class="sub" style="margin:0">Fichiers .mcpack, .mcworld, .mcaddon ou .mctemplate : le jeu s’ouvre et les importe.</span><button class="btn" id="br-imp" ${dis}>Importer un fichier</button></div>
+    <div class="hint" style="margin-top:14px">Bedrock et Java sont deux jeux séparés : les mods, les mondes et les serveurs de l’un ne marchent pas dans l’autre. La connexion Xbox se fait dans le jeu.</div>`;
+  const go = (fn) => guard(async () => { BR = await fn(); render(); });
+  const join = (a) => go(() => call('bedrock:join', key, a));
+  $('#br-re').onclick = () => { BR = null; render(); };
+  if ($('#br-play')) $('#br-play').onclick = go(() => call('bedrock:play', key));
+  if ($('#br-beta')) $('#br-beta').onclick = go(() => call('bedrock:play', 'preview'));
+  if ($('#br-store')) $('#br-store').onclick = guard(() => call('bedrock:store', 'release'));
+  $('#br-join').onclick = () => join($('#br-addr').value)();
+  m.querySelectorAll('[data-bs]').forEach((b) => (b.onclick = join(b.dataset.bs)));
+  $('#br-imp').onclick = guard(async () => { if (await call('bedrock:import')) toast('Import lancé dans Minecraft Bedrock'); });
+}
+nova.on('bedrock', (s) => { BR = s; if (s.never) toast('Minecraft Bedrock ne s’est pas ouvert. Lance-le une fois depuis le menu Démarrer pour voir son message.', true); if (S && page === 'bedrock') render(); });
 
 // ───────────── Sauvegardes ─────────────
 const openBackups = later(async (id) => {

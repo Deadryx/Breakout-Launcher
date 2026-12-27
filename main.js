@@ -10,6 +10,7 @@ const { Host } = require('./lib/host');
 const { Tunnel } = require('./lib/tunnel');
 const { Social } = require('./lib/social');
 const InGame = require('./lib/ingame');
+const Bedrock = require('./lib/bedrock');
 
 // Les adresses locales sont échangées chiffrées entre amis : les masquer casserait le jeu en réseau local.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
@@ -203,13 +204,20 @@ app.whenReady().then(() => {
       if (ev && ev.open) openLive(inst, ev.open); else if (ev) closeLive(id);
     };
     let over = false;
-    const warnings = await svc.play(id, progress('play'), onLog, (code, crash) => {
+    const warnings = await svc.play(id, progress('play'), onLog, (code, crashed) => {
       over = true;
       closeLive(id);
       presence.set(IDLE_PRESENCE);
-      lastReport = crash && crash.report;
-      send('exit', { id, code, crash });
+      send('exit', { id, code, crashed });
       if (win && !win.isDestroyed() && svc.db.settings.minimizeOnPlay) { win.restore(); win.focus(); }
+    }, (crash) => {
+      lastReport = crash.report;
+      send('crash', { id, crash });
+      // Le jeu couvre peut-être encore l'écran
+      if (win.isDestroyed() || win.isFocused() || !Notification.isSupported()) return;
+      const n = new Notification({ title: crash.title, body: crash.plan.length ? 'Breakout Launcher peut réparer — clique pour voir.' : 'Clique pour voir l’explication.', icon: path.join(__dirname, 'renderer', 'assets', 'logo.png') });
+      n.on('click', () => { if (!win.isDestroyed()) { win.restore(); win.focus(); } });
+      n.show();
     }, server, InGame.prepare(svc.root, inst, bridge));
     if (over) return warnings;
     presence.set({ details: `Joue à Minecraft ${inst.mc}`, state: inst.name, startTimestamp: Date.now() });
@@ -219,6 +227,39 @@ app.whenReady().then(() => {
   let lastReport = null; // seul fichier que la fenêtre peut faire ouvrir
   handle('crash:report', () => { if (lastReport) return shell.openPath(lastReport); });
 
+  handle('crash:repair', (id) => svc.repair(id, progress('task')));
+
+  // Minecraft Bedrock : suivi par son processus, puisque c'est Windows qui le démarre.
+  let bedrock = null; // { since, seen }
+  const bedrockState = async (force) => ({ editions: await Bedrock.status(force), running: !!bedrock, stats: svc.db.bedrock || null });
+  function followBedrock() {
+    if (bedrock) return;
+    bedrock = { start: Date.now(), last: Date.now(), seen: false };
+    const t = setInterval(async () => {
+      const on = (await Bedrock.pids()).length > 0, now = Date.now();
+      if (on && !bedrock.seen) { bedrock.seen = true; bedrock.last = now; presence.set({ details: 'Joue à Minecraft Bedrock', state: 'Breakout Launcher', startTimestamp: now }); if (svc.db.settings.minimizeOnPlay && !win.isDestroyed()) win.minimize(); }
+      if (bedrock.seen && (!on || now - bedrock.last >= 60000)) { svc.bedrockTime(Math.round((now - bedrock.last) / 1000)); bedrock.last = now; }
+      if (on || (!bedrock.seen && now - bedrock.start < 90000)) return;
+      clearInterval(t);
+      const never = !bedrock.seen;
+      bedrock = null;
+      presence.set(IDLE_PRESENCE);
+      send('bedrock', { ...(await bedrockState()), never });
+      if (!never && !win.isDestroyed() && svc.db.settings.minimizeOnPlay) win.restore();
+    }, 4000);
+  }
+  handle('bedrock:state', (force) => bedrockState(force));
+  handle('bedrock:play', async (key) => { if (!(await Bedrock.pids()).length) await Bedrock.launch(key); followBedrock(); return bedrockState(); });
+  handle('bedrock:join', async (key, addr) => { const u = Bedrock.joinUrl(key, addr); if (!(await Bedrock.status()).find((e) => e.key === key).installed) throw new Error('Minecraft Bedrock n’est pas installé'); await shell.openExternal(u); followBedrock(); return bedrockState(); });
+  handle('bedrock:store', (key) => shell.openExternal(Bedrock.storeUrl(key)));
+  handle('bedrock:import', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Importer dans Minecraft Bedrock', properties: ['openFile'], filters: [{ name: 'Contenu Bedrock', extensions: ['mcpack', 'mcworld', 'mcaddon', 'mctemplate'] }] });
+    if (r.canceled || !r.filePaths[0]) return false;
+    const err = await shell.openPath(r.filePaths[0]);
+    if (err) throw new Error(err);
+    followBedrock();
+    return true;
+  });
   handle('backup:list', (id) => svc.backups(id));
   handle('backup:now', (id) => svc.backupNow(id, progress('task')));
   handle('backup:restore', (id, w, s) => svc.backupRestore(id, w, s, progress('task')));
