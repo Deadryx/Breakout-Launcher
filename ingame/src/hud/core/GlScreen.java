@@ -133,6 +133,37 @@ abstract class GlScreen implements Screen {
         quad(x, y, 16, 16, i % 64 * 16, 128 + i / 64 * 16, 16, 16, -1);
         return true;
     }
+
+    /** Images personnalisées (note, pochette). Mémorisées par identifiant + "sceau" pour ré-uploader si l'image change. */
+    private final Map<String, int[]> imgs = new HashMap<>(); // [slot, seal]
+    private int nextImg = 0; // 0..3 : 4 blocs de 64x64 en haut à droite de l'atlas
+    public boolean image(String id, Png p, float x, float y, float w, float h) {
+        if (p == null || p.w <= 0 || p.h <= 0) return false;
+        int[] got = imgs.get(id);
+        int seal = p.argb.length ^ p.w * 31 ^ p.argb[0];
+        if (got == null) {
+            if (nextImg >= 4) return false;
+            got = new int[] { nextImg++, seal - 1 };
+            imgs.put(id, got);
+        }
+        if (got[1] != seal) { uploadImage(got[0], p); got[1] = seal; }
+        int slot = got[0];
+        int ax = 128 + (slot & 1) * 64, ay = (slot >> 1) * 64;
+        quad(x, y, w, h, ax, ay, 64, 64, -1);
+        return true;
+    }
+    /** Met à l'échelle n'importe quelle image vers un bloc de 64x64 de l'atlas, moyenne de 2x2 pour les gros. */
+    private void uploadImage(int slot, Png p) {
+        ByteBuffer b = ByteBuffer.allocateDirect(64 * 64 * 4);
+        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) {
+            int sx = i * p.w / 64, sy = j * p.h / 64;
+            int c = p.argb[sy * p.w + sx];
+            b.put((byte) (c >> 16 & 255)).put((byte) (c >> 8 & 255)).put((byte) (c & 255)).put((byte) (c >>> 24));
+        }
+        ((Buffer) b).flip();
+        int ax = 128 + (slot & 1) * 64, ay = (slot >> 1) * 64;
+        upload(b, ax, ay, 64, 64);
+    }
     /** La police du jeu utilisée ici ne contient que les caractères simples : accents séparés, ponctuation remplacée. */
     private static String plain(String s) {
         s = s.replace('\u2013', '-').replace('\u2014', '-').replace('\u2019', '\'').replace('\u2018', '\'').replace('\u201c', '"').replace('\u201d', '"').replace('\u00ab', '"').replace('\u00bb', '"').replace("\u2026", "...").replace("\u0153", "oe").replace("\u00a0", " ");

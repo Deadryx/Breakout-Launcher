@@ -1,6 +1,6 @@
 {
   "name": "breakout-launcher",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "Launcher Minecraft lÃ©ger avec packs d'optimisation et HUD",
   "main": "main.js",
   "scripts": {

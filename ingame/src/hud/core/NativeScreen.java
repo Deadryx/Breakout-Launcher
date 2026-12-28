@@ -55,7 +55,11 @@ final class NativeScreen implements Screen {
     public void text(String s, float x, float y, int c) { call(text, graphics, font, s, Math.round(x), Math.round(y), c, true); }
     public int textWidth(String s) { return (Integer) call(width, font, s); }
     public boolean item(Object st, String id, float x, float y) { call(item, graphics, st, Math.round(x), Math.round(y)); return true; }
+    public boolean image(String id, Png p, float x, float y, float w, float h) { return false; }
     public void end() { call(pop, m); }
     public boolean key(int i) { return false; }
     public String keyName(int c) { return null; }
+    public float[] mouse() { return null; }
+    public boolean mouseFree() { return false; }
+    public boolean keyCode(int code) { return false; }
 }

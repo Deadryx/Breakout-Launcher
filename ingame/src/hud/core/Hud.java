@@ -18,8 +18,20 @@ public final class Hud {
     private boolean wasL, wasR;
     private long lastFrame, worst, worstAt;
     private int low;
-    private String music = "";
-    private long musicAt;
+    private String music = "", musicTitle = "", musicArtist = "";
+    private long musicAt, artAt;
+    private Png art;
+    // Note / image personnalisée
+    private Png note;
+    private long noteAt;
+    // Mode édition
+    private boolean edit;
+    private boolean prevEditKey;
+    private String dragging;
+    private float dragOx, dragOy;
+    private boolean wasMouse;
+    private long lastSave;
+    private long lastDrawn;
 
     public Hud(File dir, Class<?> from, ClassLoader loader) { this.dir = dir; this.from = from; this.loader = loader != null ? loader : Thread.currentThread().getContextClassLoader(); cfg = new Config(new File(dir, "hud.cfg")); }
 
@@ -31,21 +43,36 @@ public final class Hud {
     /** Versions jusqu'à 1.21.11 : juste avant l'affichage de l'image. */
     public void frame() throws Exception {
         long now = System.currentTimeMillis();
-        tick();
         cfg.poll(now);
         if (gl == null) {
             String lw = from.getName().contains("glfw") ? "breakout.hud.Lw3" : "breakout.hud.Lw2";
             gl = (Screen) Class.forName(lw, true, Hud.class.getClassLoader()).getDeclaredConstructor(Config.class).newInstance(cfg);
         }
+        // Bascule du mode édition : lue aussi quand le HUD est caché (menu), pour pouvoir le rallumer sans re-locker le curseur.
+        if (cfg.editKey > 0) { boolean k = gl.keyCode(cfg.editKey); if (k && !prevEditKey) edit = !edit; prevEditKey = k; }
+        if (edit) cfg.v.put("always", "1"); else cfg.v.remove("always");
+        if (skip(now)) return;
+        tick();
         if (gl.begin()) draw(gl, now);
     }
     /** 26.1 et plus : pendant que le jeu prépare son interface. */
     public void gui(Object graphics) throws Exception {
         long now = System.currentTimeMillis();
+        cfg.poll(now);
+        if (skip(now)) return;
         tick();
         if (nat == null) nat = new NativeScreen(from, game(now));
         nat.graphics = graphics;
         if (nat.begin()) draw(nat, now);
+    }
+
+    /** Respect du plafond d'images par seconde : un HUD lourd sur un jeu à 300 FPS se contente de 30 Hz. */
+    private boolean skip(long now) {
+        int r = cfg.rate;
+        if (r <= 0) return false;
+        if (now - lastDrawn < 1000L / r) return true;
+        lastDrawn = now;
+        return false;
     }
 
     private void tick() {
@@ -62,24 +89,84 @@ public final class Hud {
         try {
             Game g = game(now);
             Object opt = g.options(), p = g.player();
-            if (g.flag("hideGui", opt) || g.flag("hidden", g.get("hud", g.get("gui", g.get("mc", null))))) return; // F1
+            if (!edit && (g.flag("hideGui", opt) || g.flag("hidden", g.get("hud", g.get("gui", g.get("mc", null)))))) return; // F1
             boolean l = down(s, g, opt, "kAttack", 5), r = down(s, g, opt, "kUse", 6);
             clicks(left, l && !wasL, now); clicks(right, r && !wasR, now);
             wasL = l; wasR = r;
+            List<Pen> pens = new ArrayList<>();
+            List<String> keys = new ArrayList<>();
             for (Map.Entry<String, Config.El> e : cfg.els.entrySet()) {
                 Pen n = new Pen(s);
                 element(e.getKey(), n, s, g, p, opt, now, l, r);
-                n.play(e.getValue(), s.width(), cfg.back);
+                n.play(e.getValue(), s.width(), cfg);
+                pens.add(n); keys.add(e.getKey());
             }
+            if (edit) handleEdit(s, pens, keys, now);
             if (!said) { said = true; System.out.println("[Breakout HUD] actif : " + s.getClass().getSimpleName() + ", joueur " + (p != null) + ", éléments " + cfg.els.keySet()); }
         } finally { s.end(); }
     }
+
+    private void handleEdit(Screen s, List<Pen> pens, List<String> keys, long now) {
+        float[] m = s.mouse();
+        boolean free = s.mouseFree();
+        // Barre d'info en haut au centre
+        float sw = s.width();
+        Pen bar = new Pen(s);
+        bar.text("MODE EDITION  —  glisse les HUD, menu ouvert", 0, 0, cfg.accent);
+        bar.panel = true;
+        Config.El bc = new Config.El(); bc.x = 0.5f; bc.y = 0f; bc.scale = 1;
+        bar.play(bc, sw, cfg);
+        if (m == null || !free) { dragging = null; wasMouse = false; return; }
+        boolean down = s.key(5); // clic gauche physique
+        if (down && !wasMouse) {
+            // Cherche sous la souris, du dernier au premier
+            for (int i = pens.size() - 1; i >= 0; i--) {
+                float[] b = pens.get(i).bounds;
+                if (b == null) continue;
+                if (m[0] >= b[0] && m[0] <= b[0] + b[2] && m[1] >= b[1] && m[1] <= b[1] + b[3]) {
+                    dragging = keys.get(i);
+                    dragOx = m[0] - b[0]; dragOy = m[1] - b[1];
+                    break;
+                }
+            }
+        }
+        if (down && dragging != null) {
+            Config.El e = cfg.els.get(dragging);
+            if (e != null) {
+                Pen pen = null; for (int i = 0; i < keys.size(); i++) if (keys.get(i).equals(dragging)) { pen = pens.get(i); break; }
+                if (pen != null && pen.bounds != null) {
+                    float fw = pen.bounds[2], fh = pen.bounds[3];
+                    float nx = m[0] - dragOx, ny = m[1] - dragOy;
+                    float mw = sw - fw, mh = 360 - fh;
+                    e.x = mw > 0 ? Math.max(0, Math.min(1, nx / mw)) : 0;
+                    e.y = mh > 0 ? Math.max(0, Math.min(1, ny / mh)) : 0;
+                    if (now - lastSave > 200) { savePositions(); lastSave = now; }
+                }
+            }
+        }
+        if (!down && wasMouse && dragging != null) { savePositions(); dragging = null; }
+        wasMouse = down;
+    }
+
+    /** Écrit les positions des éléments dans hud.pos (le launcher les lit et les rapatrie dans ses réglages). */
+    private void savePositions() {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Config.El> e : cfg.els.entrySet()) {
+            Config.El v = e.getValue();
+            sb.append(e.getKey()).append('=').append(String.format(Locale.ROOT, "%.4f,%.4f,%.2f", v.x, v.y, v.scale)).append('\n');
+        }
+        try {
+            File f = new File(dir, "hud.pos"), t = new File(dir, "hud.pos.tmp");
+            try (OutputStream o = new FileOutputStream(t)) { o.write(sb.toString().getBytes(StandardCharsets.UTF_8)); }
+            if (!t.renameTo(f)) { f.delete(); t.renameTo(f); }
+        } catch (IOException e) { /* ignore */ }
+    }
+
     private boolean down(Screen s, Game g, Object opt, String key, int phys) {
         Object k = g.get(key, opt), v = g.get("keyDown", k);
         return v instanceof Boolean ? (Boolean) v : s.key(phys);
     }
     private final Map<String, String> labels = new HashMap<>();
-    private long labelsAt;
     private String label(Screen s, Game g, Object opt, String key, String or) {
         String hit = labels.get(key);
         if (hit != null) return hit;
@@ -116,16 +203,38 @@ public final class Hud {
             case "info": info(n, g, p); break;
             case "inv": if (p != null) inventory(n, g, p); break;
             case "doll": n.panel = false; doll(n, g, p); break;
-            case "music": {
-                if (now - musicAt > 1000) { musicAt = now; music = read(new File(dir, "music.txt")); }
-                int i = music.indexOf('\n');
-                if (i > 0) { n.text(cut(n, music.substring(0, i)), 0, 0, c); n.text(cut(n, music.substring(i + 1).trim()), 0, 11, cfg.accent); }
-                break;
-            }
+            case "music": music(n, now); break;
+            case "note": note(n, now); break;
             default:
         }
     }
-    private static String cut(Pen n, String s) { if (n.width(s) <= 130) return s; while (s.length() > 1 && n.width(s + "...") > 130) s = s.substring(0, s.length() - 1); return s.trim() + "..."; }
+    private void music(Pen n, long now) {
+        if (now - musicAt > 1000) {
+            musicAt = now;
+            String raw = read(new File(dir, "music.txt"));
+            String[] lines = raw.split("\n", 3);
+            musicTitle = lines.length > 0 ? lines[0] : "";
+            musicArtist = lines.length > 1 ? lines[1].trim() : "";
+        }
+        if (now - artAt > 2000) { artAt = now; File f = new File(dir, "art.png"); if (f.isFile() && f.length() > 0) try (InputStream in = new FileInputStream(f)) { art = Png.read(in); } catch (Exception e) { art = null; } else art = null; }
+        if (musicTitle.isEmpty() && musicArtist.isEmpty()) return;
+        float tx = 0;
+        if (art != null) { n.image("art", art, 0, 0, 20, 20); tx = 23; }
+        n.text(cut(n, musicTitle, 130 - (int) tx), tx, 0, cfg.text);
+        n.text(cut(n, musicArtist, 130 - (int) tx), tx, 11, cfg.accent);
+    }
+    private void note(Pen n, long now) {
+        String txt = cfg.v.getOrDefault("note", "");
+        boolean img = "1".equals(cfg.v.get("noteImg"));
+        if (img) {
+            if (now - noteAt > 2000) { noteAt = now; File f = new File(dir, "note.png"); if (f.isFile() && f.length() > 0) try (InputStream in = new FileInputStream(f)) { note = Png.read(in); } catch (Exception e) { note = null; } else note = null; }
+            if (note != null) { n.image("note", note, 0, 0, 64, 64); return; }
+        }
+        if (txt.isEmpty()) { n.text("(note vide)", 0, 0, cfg.accent); return; }
+        String[] lines = txt.split("\\\\n|\n");
+        for (int i = 0; i < lines.length && i < 10; i++) n.text(cut(n, lines[i], 180), 0, i * 11, cfg.text);
+    }
+    private static String cut(Pen n, String s, int max) { if (s == null) return ""; if (n.width(s) <= max) return s; while (s.length() > 1 && n.width(s + "...") > max) s = s.substring(0, s.length() - 1); return s.trim() + "..."; }
     private static String read(File f) { try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); } catch (IOException e) { return ""; } }
     private static double x(Game g, Object p) { return g.num("x", p, 0); }
     private static final String[] DIR = { "Sud (+Z)", "Sud-Ouest", "Ouest (-X)", "Nord-Ouest", "Nord (-Z)", "Nord-Est", "Est (+X)", "Sud-Est" };
@@ -191,16 +300,24 @@ public final class Hud {
         a.add("Mémoire  " + (r.totalMemory() - r.freeMemory() >> 20) + " / " + (r.maxMemory() >> 20) + " Mo");
         for (int i = 0; i < a.size(); i++) n.text(a.get(i), 0, i * 11, cfg.text);
     }
+    /** Inventaire : grille normale, ou juste le total d'objets si invCount est actif. */
     private void inventory(Pen n, Game g, Object p) {
         Object inv = g.get("inventory", p);
+        if (cfg.invCount) {
+            int total = 0, kinds = 0;
+            for (int i = 0; i < 27; i++) { Object st = g.stack(inv, i + 9); if (st == null) continue; kinds++; total += (int) g.num("count", st, 1); }
+            n.text(total + " objets", 0, 0, cfg.text);
+            n.text(kinds + "/27 cases", 0, 11, cfg.accent);
+            return;
+        }
         for (int i = 0; i < 27; i++) {
             int x = i % 9 * 18, y = i / 9 * 18;
             n.rect(x, y, 17, 17, 0x30FFFFFF);
             Object st = g.stack(inv, i + 9);
             if (st == null) continue;
             n.item(st, g.id(st), x, y);
-            int c = (int) g.num("count", st, 1);
-            if (c > 1) { String t = String.valueOf(c); n.text(t, x + 18 - n.width(t), y + 9, 0xFFFFFFFF); }
+            int cnt = (int) g.num("count", st, 1);
+            if (cnt > 1) { String t = String.valueOf(cnt); n.text(t, x + 18 - n.width(t), y + 9, 0xFFFFFFFF); }
         }
     }
 

@@ -142,7 +142,11 @@ app.whenReady().then(() => {
   });
   bridge.start();
   social.listen(svc.db.account);
-  hud = new HudMod.Hud({ root: svc.root, settings: () => svc.db.settings, skin: () => svc.skin() });
+  hud = new HudMod.Hud({
+    root: svc.root, settings: () => svc.db.settings, skin: () => svc.skin(),
+    setSettings: (p) => svc.setSettings(p),
+    onPositions: () => send('hud:refresh'),
+  });
   createWindow();
   updater = new SelfUpdate({ root: svc.root, onChange: (s) => send('update', s), idle: () => !svc.running.size && !svc.starting.size && !svc.busy.size && host.phase === 'off' && !bedrock });
   presence = new D.Presence();
@@ -189,6 +193,10 @@ app.whenReady().then(() => {
       if (ev && ev.open) openLive(inst, ev.open); else if (ev) closeLive(id);
     };
     let over = false;
+    // Avant de préparer le HUD : désactive silencieusement les anciens mods HUD doublons (le mod maison les remplace).
+    if (!svc.running.has(id) && !svc.starting.has(id) && !inst.hudOff) {
+      try { for (const x of (inst.mods || []).filter((x) => x.enabled !== false && M.OLD_HUD.includes(x.slug))) await svc.toggleMod(id, x.file); } catch {}
+    }
     const jvm = svc.running.has(id) || svc.starting.has(id) ? [] : [...InGame.prepare(svc.root, inst, bridge), ...await hud.prepare(inst)];
     const warnings = await svc.play(id, progress('play'), onLog, (code, crashed) => {
       over = true;
@@ -310,9 +318,21 @@ app.whenReady().then(() => {
     if (kind === 'rp' || kind === 'sh') return M.mrSearch({ q, mc: inst.mc, type: kind === 'sh' ? 'shader' : 'resourcepack', offset });
     return M.mrSearch({ q, mc: inst.mc, loader: inst.loader, offset });
   });
-  handle('hud:get', () => ({ items: HudMod.ITEMS, hud: hud.get(), ok: Object.fromEntries(svc.db.instances.map((i) => [i.id, HudMod.supported(i)])) }));
+  handle('hud:get', () => ({ items: HudMod.ITEMS, styles: HudMod.STYLES, editKeys: HudMod.EDIT_KEYS, hud: hud.get(), hasNoteImage: hud.hasNoteImage(), ok: Object.fromEntries(svc.db.instances.map((i) => [i.id, HudMod.supported(i)])) }));
   handle('hud:set', (h) => { svc.setSettings({ hud: HudMod.clean(h) }); hud.changed(); });
   handle('hud:instance', (id, on) => { svc.inst(id).hudOff = !on; svc.save(); });
+  handle('hud:note-image', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Image pour la note HUD', filters: [{ name: 'PNG', extensions: ['png'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths.length) return false;
+    hud.setNoteImage(r.filePaths[0]);
+    return true;
+  });
+  handle('hud:note-image:clear', () => { hud.setNoteImage(null); return true; });
+  handle('hud:disable-old', async (id) => {
+    const inst = svc.inst(id), bad = (inst.mods || []).filter((x) => x.enabled !== false && M.OLD_HUD.includes(x.slug));
+    for (const x of bad) await svc.toggleMod(id, x.file);
+    return bad.length;
+  });
   handle('pvprp:open', (id) => {
     svc.inst(id);
     PvpRp.open({

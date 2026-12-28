@@ -54,4 +54,11 @@ final class Lw2 extends GlScreen {
     private static final int[] K = { Keyboard.KEY_W, Keyboard.KEY_A, Keyboard.KEY_S, Keyboard.KEY_D, Keyboard.KEY_SPACE };
     public boolean key(int i) { return i < 5 ? Keyboard.isKeyDown(K[i]) : Mouse.isButtonDown(i - 5); }
     public String keyName(int c) { return c < Keyboard.KEYBOARD_SIZE ? Keyboard.getKeyName(c) : null; }
+    public float[] mouse() {
+        if (fh <= 0) return null;
+        float u = fh / 360f;
+        return new float[] { Mouse.getX() / u, (fh - Mouse.getY()) / u };
+    }
+    public boolean mouseFree() { return !Mouse.isGrabbed(); }
+    public boolean keyCode(int code) { return code > 0 && code < Keyboard.KEYBOARD_SIZE && Keyboard.isKeyDown(code); }
 }

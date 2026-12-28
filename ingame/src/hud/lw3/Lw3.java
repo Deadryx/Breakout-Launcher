@@ -123,4 +123,17 @@ final class Lw3 extends GlScreen {
     private static final int[] K = { GLFW.GLFW_KEY_W, GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_S, GLFW.GLFW_KEY_D, GLFW.GLFW_KEY_SPACE };
     public boolean key(int i) { return i < 5 ? GLFW.glfwGetKey(win, K[i]) == 1 : GLFW.glfwGetMouseButton(win, i - 5) == 1; }
     public String keyName(int c) { return GLFW.glfwGetKeyName(c, 0); }
+    private final double[] mx = new double[1], my = new double[1];
+    public float[] mouse() {
+        if (win == 0 || fh <= 0) return null;
+        GLFW.glfwGetCursorPos(win, mx, my);
+        float u = fh / 360f;
+        return new float[] { (float) (mx[0] / u), (float) (my[0] / u) };
+    }
+    public boolean mouseFree() { return win != 0 && GLFW.glfwGetInputMode(win, GLFW.GLFW_CURSOR) != GLFW.GLFW_CURSOR_DISABLED; }
+    public boolean keyCode(int code) {
+        if (code <= 0) return false;
+        long w = win != 0 ? win : GLFW.glfwGetCurrentContext();
+        return w != 0 && GLFW.glfwGetKey(w, code) == 1;
+    }
 }
