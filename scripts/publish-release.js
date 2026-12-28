@@ -29,4 +29,14 @@ console.log(`Publication de v${v} sur ${repo} (${files.length} fichiers)`);
 // Si une release de même version existe déjà, on la remplace proprement.
 try { execFileSync(gh, ['release', 'view', `v${v}`, '--repo', repo], { stdio: 'ignore' }); run(['release', 'delete', `v${v}`, '--repo', repo, '--yes', '--cleanup-tag']); } catch {}
 run(['release', 'create', `v${v}`, '--repo', repo, '--target', 'main', '--title', `Breakout Launcher ${v}`, '--notes', `Version ${v}`, ...files]);
+// version.txt en dernier : les launchers ne doivent la voir qu'une fois les fichiers en ligne.
+const root = path.join(__dirname, '..');
+if (dry) console.log('[dry] version.txt ->', v);
+else {
+  fs.writeFileSync(path.join(root, 'version.txt'), v + '\n');
+  const git = (...a) => execFileSync('git', a, { cwd: root, stdio: 'inherit' });
+  git('add', 'version.txt');
+  if (execFileSync('git', ['status', '--porcelain', 'version.txt'], { cwd: root }).length) git('commit', '-m', `version.txt : ${v}`, '--', 'version.txt');
+  git('push', 'origin', 'main');
+}
 console.log(dry ? 'Dry-run terminé.' : `Release v${v} publiée : https://github.com/${repo}/releases/tag/v${v}`);

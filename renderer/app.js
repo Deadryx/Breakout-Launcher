@@ -41,13 +41,11 @@ const envBadge = (env) => {
   return `<span class="env env-${env}" title="${e.t}">${e.k.map(ico).join('')}</span>`;
 };
 const NAV = [['home', 'Jouer'], ['inst', 'Instances'], ['bedrock', 'Bedrock'], ['srv', 'Serveurs'], ['host', 'Héberger'], ['hud', 'HUD'], ['shots', 'Captures'], ['set', 'Paramètres']];
-const HUD_CODE = { all: 'HUD', armor: 'ARM', music: 'MUS', food: 'FD', f3: 'F3', doll: 'DL', effects: 'FX', inv: 'INV' };
 
 let S = null, page = 'home', prog = null, logs = [], versionsCache = null;
 let upd = null, updNotified = false;
 let avatarSkin = { key: null, url: null }; // tête du skin MC pour l'avatar (barre latérale + réglages)
 const modsView = {};
-const busyHud = new Set();
 
 // Avatar : tête du skin si disponible, sinon l'initiale du pseudo. withDot = pastille « en ligne ».
 function avatarHTML(withDot) {
@@ -72,6 +70,7 @@ function updateSeg() {
   if (upd.phase === 'checking') return `<i>•</i><span>Recherche de mise à jour…</span>`;
   if (upd.phase === 'downloading') return `<i>•</i><span>Téléchargement MAJ ${Math.round((upd.pct || 0) * 100)}%</span>`;
   if (upd.phase === 'ready') return `<i>•</i><button class="chip" id="upd-install" title="Redémarrer pour installer">⬇ Mise à jour ${esc(upd.version || '')} prête — Redémarrer</button>`;
+  if (upd.phase === 'error') return `<i>•</i><span title="${esc(upd.error || '')}">Mise à jour impossible pour l’instant</span>`;
   return '';
 }
 
@@ -143,7 +142,6 @@ const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e)
 const sel = () => S.instances.find((i) => i.id === S.selected) || S.instances[0];
 const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' M' : n >= 1e3 ? (n / 1e3).toFixed(0) + ' k' : n);
 const isLegacy = (mc) => /^1\.([0-9]|1[0-2])(\.|$)/.test(mc);
-const hudKey = (i) => (i.loader === 'fabric' || i.loader === 'quilt' ? 'fabric' : i.loader === 'forge' && isLegacy(i.mc) ? 'legacy' : null);
 const tileFor = (m) => (m.icon ? `<img class="tile" src="${esc(m.icon)}" loading="lazy">` : `<div class="tile">${esc((m.title || '?')[0].toUpperCase())}</div>`);
 const gb = (mb) => (mb / 1024).toFixed(1) + ' Go';
 async function refresh() { S = await call('state'); applyTheme(S.settings.theme || DEFAULT_THEME, S.settings.accent || ''); ensureAvatarSkin(); render(); }
@@ -309,23 +307,6 @@ function renderHome(m) {
   })));
   $('#rot').onclick = () => { viewer.autoRotate = !viewer.autoRotate; $('#rot').classList.toggle('on', viewer.autoRotate); };
   $('#skin').onclick = () => call('open', 'https://www.minecraft.net/msaprofile/mygames/editskin');
-}
-
-async function toggleHud(h, i, on) {
-  const k = hudKey(i);
-  const slugs = k ? h[k] : [];
-  if (!slugs.length) return toast('Non disponible pour cette version', true);
-  busyHud.add(h.key); render();
-  try {
-    if (on) {
-      for (const s of slugs) { const e = i.mods.find((x) => x.slug === s); if (e) await call('mods:remove', i.id, e.file); }
-      toast(`${h.title} désactivé`);
-    } else {
-      const skipped = await call('instance:slugs', i.id, slugs);
-      toast(skipped.length ? `Indisponible : ${skipped.join(', ')}` : `${h.title} installé`, !!skipped.length);
-    }
-  } catch (e) { toast(e.message, true); }
-  busyHud.delete(h.key); await refresh();
 }
 
 // ───────────── Instances ─────────────
@@ -513,7 +494,7 @@ function loaderOk(l, mc) {
 }
 async function openCreate(_e, mcWanted) {
   if (!versionsCache) versionsCache = await call('versions').catch((e) => { toast(e.message, true); return []; });
-  const f = { name: '', mc: mcWanted && versionsCache.some((v) => v.id === mcWanted) ? mcWanted : versionsCache.some((v) => v.id === '1.21.11') ? '1.21.11' : versionsCache.find((v) => v.type === 'release')?.id, loader: 'fabric', packs: new Set(['perf', 'hud']), snaps: !!mcWanted && versionsCache.some((v) => v.id === mcWanted && v.type !== 'release') };
+  const f = { name: '', mc: mcWanted && versionsCache.some((v) => v.id === mcWanted) ? mcWanted : versionsCache.some((v) => v.id === '1.21.11') ? '1.21.11' : versionsCache.find((v) => v.type === 'release')?.id, loader: 'fabric', packs: new Set(['perf']), snaps: !!mcWanted && versionsCache.some((v) => v.id === mcWanted && v.type !== 'release') };
   if (isLegacy(f.mc)) f.loader = 'forge';
   const root = $('#modal-root');
   const draw = () => {
@@ -577,7 +558,7 @@ const doSpeedrun = guard(async () => {
 // ───────────── Mods / Packs de ressources ─────────────
 const KIND = {
   mods: { title: 'Mods', sub: 'Installez des mods depuis Modrinth ou CurseForge.', many: 'mods', inst: 'mods:install', rm: 'mods:remove', ph: 'Rechercher un mod…' },
-  rp: { title: 'Packs de ressources', sub: 'Textures et sons depuis Modrinth. À activer ensuite dans Options › Packs de ressources en jeu.', many: 'packs', inst: 'rp:install', rm: 'rp:remove', ph: 'Rechercher un pack…' },
+  rp: { title: 'Packs de ressources', sub: 'Textures et sons depuis Modrinth ou PvPRP. À activer ensuite dans Options › Packs de ressources en jeu.', many: 'packs', inst: 'rp:install', rm: 'rp:remove', ph: 'Rechercher un pack…' },
   sh: { title: 'Shaders', sub: 'Shaders depuis Modrinth. À activer ensuite en jeu : touche O avec Iris ou Oculus.', many: 'shaders', inst: 'sh:install', rm: 'sh:remove', ph: 'Rechercher un shader…' },
 };
 const PER_PAGE = 20;
@@ -597,12 +578,13 @@ function renderBrowse(body, i, kind) {
   const vanilla = kind === 'mods' && i.loader === 'vanilla';
   body.innerHTML = `
     <div class="row wrap" style="margin-bottom:14px;gap:12px">
-      <div class="tabs"><button class="tab ${v.source === 'modrinth' ? 'on' : ''}" data-s="modrinth">Modrinth</button><button class="tab ${v.source === 'curseforge' ? 'on' : ''}" data-s="curseforge">CurseForge${S.cfReady ? '' : ' · bientôt'}</button></div>
+      <div class="tabs"><button class="tab ${v.source === 'modrinth' ? 'on' : ''}" data-s="modrinth">Modrinth</button><button class="tab ${v.source === 'curseforge' ? 'on' : ''}" data-s="curseforge">CurseForge${S.cfReady ? '' : ' · bientôt'}</button>${kind === 'rp' ? '<button class="tab" id="m-pvprp">PvPRP ↗</button>' : ''}</div>
       <input class="input" id="m-q" style="flex:1;min-width:200px" placeholder="${K.ph}" value="${esc(v.q)}">
     </div>
     ${vanilla ? '<div class="banner">Cette instance est en <b>vanilla</b> : crée une instance Fabric ou Forge pour utiliser des mods.</div>' : ''}
     ${kind === 'sh' && !hasShaderMod(i) ? `<div class="banner row" style="justify-content:space-between"><span>${i.loader === 'vanilla' ? 'Les shaders ne marchent pas en <b>vanilla</b> : utilise une instance Fabric ou Forge.' : i.loader === 'forge' && isLegacy(i.mc) ? 'Sur cette version, les shaders ont besoin d’<b>OptiFine</b>, à ajouter dans le dossier mods.' : `Cette instance a besoin d’<b>${i.loader === 'forge' || (i.loader === 'neoforge' && i.mc === '1.20.1') ? 'Oculus' : 'Iris'}</b> pour afficher les shaders.`}</span>${i.loader === 'vanilla' || (i.loader === 'forge' && isLegacy(i.mc)) ? '' : '<button class="btn pri sm" id="m-iris">Installer</button>'}</div>` : ''}
     <div id="m-list" class="list"></div><div id="m-pages" class="pages"></div>`;
+  if ($('#m-pvprp')) $('#m-pvprp').onclick = guard(async () => { await call('pvprp:open', i.id); toast('Choisis un pack et clique sur Télécharger : il s’installe tout seul.'); });
   if ($('#m-iris')) $('#m-iris').onclick = guard(async () => {
     const b = $('#m-iris'); b.disabled = true; b.textContent = 'Installation…';
     try { const sk = await call('instance:packs', i.id, ['shaders']); toast(sk.length ? `Indisponible pour cette version : ${sk.join(', ')}` : 'Shaders prêts à être utilisés !', !!sk.length); } finally { prog = null; await refresh(); }
@@ -709,27 +691,6 @@ function bindJoin(m) {
   on('j-play', () => playOn($('#j-inst').value, H.join.port));
   m.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => acceptInvite(b.dataset.acc)));
   m.querySelectorAll('[data-dis]').forEach((b) => (b.onclick = guard(() => call('invite:dismiss', b.dataset.dis))));
-}
-
-// ───────────── HUD ─────────────
-function renderHud(m) {
-  const i = sel();
-  if (!i) { m.innerHTML = '<div class="empty">Créez d’abord une instance.</div>'; return; }
-  const k = hudKey(i);
-  m.innerHTML = `
-    <div class="head"><div><h1>HUD</h1><p class="sub">Activez les éléments d’interface affichés à l’écran en jeu.</p></div>
-      <select class="input" id="h-inst" style="width:260px">${S.instances.map((x) => `<option value="${x.id}" ${x.id === i.id ? 'selected' : ''}>${esc(x.name)} (${esc(x.mc)})</option>`).join('')}</select></div>
-    ${k ? `<div class="banner">Les HUD sont des mods installés dans l’instance <b>${esc(i.name)}</b>. En jeu, leurs options se règlent depuis leur menu de configuration (Mod Menu en Fabric).</div>` : '<div class="banner">Les HUD nécessitent une instance <b>Fabric</b> (1.14+) ou <b>Forge 1.8.x</b>.</div>'}
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(380px,1fr))">
-    ${S.hud.map((h) => {
-      const slugs = k ? h[k] : [];
-      const on = slugs.length > 0 && slugs.every((s) => i.mods.some((x) => x.slug === s));
-      return `<div class="card hud" style="${slugs.length ? '' : 'opacity:.4'}"><div class="tile">${HUD_CODE[h.key]}</div><div><h2>${esc(h.title)}</h2><p>${esc(h.desc)}</p></div>
-        <div class="sw ${on ? 'on' : ''} ${busyHud.has(h.key) ? 'busy' : ''}" data-hud="${h.key}"></div></div>`;
-    }).join('')}
-    </div>`;
-  $('#h-inst').onchange = async (e) => { await call('select', e.target.value); await refresh(); };
-  m.querySelectorAll('[data-hud]').forEach((b) => (b.onclick = () => toggleHud(S.hud.find((x) => x.key === b.dataset.hud), i, b.classList.contains('on'))));
 }
 
 // ───────────── Réglages ─────────────
@@ -866,11 +827,28 @@ nova.on('exit', async ({ code, crashed }) => {
 
 nova.on('crash', async ({ id, crash }) => { await refresh(); showCrash(id, crash); });
 
+/** Écran de mise à jour au lancement. */
+function updateScreen() {
+  let el = $('#upd-screen');
+  if (!upd || !upd.blocking) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'upd-screen';
+    el.innerHTML = '<div class="card"><h1>Mise à jour du launcher</h1><p class="sub"></p><div class="updbar"><i></i></div><button class="btn sm">Plus tard</button></div>';
+    document.body.append(el);
+    el.querySelector('button').onclick = guard(async () => { await call('update:later'); toast('La mise à jour s’installera à la fermeture du launcher.'); });
+  }
+  const ready = upd.phase === 'ready';
+  el.querySelector('.sub').textContent = ready ? `Version ${upd.version} prête. Le launcher se ferme, puis se rouvre tout seul dans une minute environ.` : `Version ${upd.current} → ${upd.version} · ${Math.round((upd.pct || 0) * 100)} %`;
+  el.querySelector('.updbar i').style.width = `${Math.round((upd.pct || 0) * 100)}%`;
+  el.querySelector('button').hidden = ready;
+}
 nova.on('update', (u) => {
   upd = u;
-  if (u.phase === 'ready' && !updNotified) { updNotified = true; toast(`Mise à jour ${u.version} prête ! Redémarre le launcher pour l'installer (barre du bas).`); }
+  updateScreen();
+  if (u.phase === 'ready' && !u.blocking && !updNotified) { updNotified = true; toast(`Mise à jour ${u.version} prête ! Redémarre le launcher pour l'installer (barre du bas).`); }
   if (S) render();
 });
-call('update:state').then((u) => { upd = u; if (S) render(); }).catch(() => {});
+call('update:state').then((u) => { upd = u; updateScreen(); if (S) render(); }).catch(() => {});
 
 refresh().catch((e) => toast(e.message, true));

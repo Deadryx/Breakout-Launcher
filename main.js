@@ -1,6 +1,5 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, Notification, net, clipboard, ClipboardItem, nativeImage } = require('electron');
 const path = require('path');
-const { autoUpdater } = require('electron-updater');
 const { Service } = require('./lib/service');
 const A = require('./lib/auth');
 const D = require('./lib/discord');
@@ -11,6 +10,9 @@ const { Tunnel } = require('./lib/tunnel');
 const { Social } = require('./lib/social');
 const InGame = require('./lib/ingame');
 const Bedrock = require('./lib/bedrock');
+const HudMod = require('./lib/hud');
+const PvpRp = require('./lib/pvprp');
+const { SelfUpdate } = require('./lib/selfupdate');
 
 // Les adresses locales sont échangées chiffrées entre amis : les masquer casserait le jeu en réseau local.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
@@ -30,26 +32,8 @@ const IDLE_PRESENCE = { details: 'Dans le menu', state: 'Breakout Launcher' };
 const send = (ch, payload) => win && !win.isDestroyed() && win.webContents.send(ch, payload);
 const progress = (task) => (p) => send('progress', { task, ...p });
 
-// ───────────── Mise à jour automatique (GitHub Releases) ─────────────
-// phase: idle | checking | available | downloading | ready | none | error
-const update = { phase: 'idle', version: null, pct: 0, error: null };
-const updateState = () => ({ ...update, current: app.getVersion() });
-function sendUpdate() { send('update', updateState()); }
-function setupUpdater() {
-  autoUpdater.autoDownload = true;          // télécharge en tâche de fond dès qu'une version existe
-  autoUpdater.autoInstallOnAppQuit = true;  // filet de sécurité : installe à la fermeture si pas redémarré
-  autoUpdater.on('checking-for-update', () => { update.phase = 'checking'; update.error = null; sendUpdate(); });
-  autoUpdater.on('update-available', (i) => { update.phase = 'downloading'; update.version = i.version; update.pct = 0; sendUpdate(); });
-  autoUpdater.on('update-not-available', () => { update.phase = 'none'; sendUpdate(); });
-  autoUpdater.on('download-progress', (p) => { update.phase = 'downloading'; update.pct = (p.percent || 0) / 100; sendUpdate(); });
-  autoUpdater.on('update-downloaded', (i) => { update.phase = 'ready'; update.version = i.version; update.pct = 1; sendUpdate(); });
-  autoUpdater.on('error', (e) => { update.phase = 'error'; update.error = (e && e.message) || String(e); sendUpdate(); });
-}
-async function checkForUpdates() {
-  if (!app.isPackaged) { update.phase = 'none'; return; }       // le mode dev (npm start) n'a pas de feed de MAJ
-  try { if (net.isOnline && !net.isOnline()) { update.phase = 'none'; return; } } catch {}
-  try { await autoUpdater.checkForUpdates(); } catch (e) { update.phase = 'error'; update.error = e.message || String(e); sendUpdate(); }
-}
+let updater; // mise à jour du launcher
+let hud;     // mod HUD
 
 function createWindow() {
   win = new BrowserWindow({
@@ -158,12 +142,13 @@ app.whenReady().then(() => {
   });
   bridge.start();
   social.listen(svc.db.account);
+  hud = new HudMod.Hud({ root: svc.root, settings: () => svc.db.settings, skin: () => svc.skin() });
   createWindow();
-  setupUpdater();
+  updater = new SelfUpdate({ root: svc.root, onChange: (s) => send('update', s), idle: () => !svc.running.size && !svc.starting.size && !svc.busy.size && host.phase === 'off' && !bedrock });
   presence = new D.Presence();
   presence.set(IDLE_PRESENCE); // tente de se connecter au Discord local (sans effet s'il n'est pas lancé)
-  // Dès que la fenêtre est prête, on vérifie les MAJ si Internet est disponible, puis toutes les heures.
-  win.webContents.once('did-finish-load', () => { checkForUpdates(); setInterval(checkForUpdates, 60 * 60 * 1000); });
+  // À chaque lancement, puis toutes les heures (sans redémarrer tout seul dans ce cas)
+  win.webContents.once('did-finish-load', () => { updater.check(true); setInterval(() => updater.check(), 60 * 60 * 1000); });
   win.on('close', (e) => {
     if (host.phase === 'off') return;
     const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Sauvegarder et quitter', 'Annuler'], cancelId: 1, title: 'Monde ouvert', message: 'Ton monde est ouvert aux amis. Quitter le launcher va le sauvegarder et le fermer.' });
@@ -204,8 +189,10 @@ app.whenReady().then(() => {
       if (ev && ev.open) openLive(inst, ev.open); else if (ev) closeLive(id);
     };
     let over = false;
+    const jvm = svc.running.has(id) || svc.starting.has(id) ? [] : [...InGame.prepare(svc.root, inst, bridge), ...await hud.prepare(inst)];
     const warnings = await svc.play(id, progress('play'), onLog, (code, crashed) => {
       over = true;
+      hud.closed(id);
       closeLive(id);
       presence.set(IDLE_PRESENCE);
       send('exit', { id, code, crashed });
@@ -218,7 +205,7 @@ app.whenReady().then(() => {
       const n = new Notification({ title: crash.title, body: crash.plan.length ? 'Breakout Launcher peut réparer — clique pour voir.' : 'Clique pour voir l’explication.', icon: path.join(__dirname, 'renderer', 'assets', 'logo.png') });
       n.on('click', () => { if (!win.isDestroyed()) { win.restore(); win.focus(); } });
       n.show();
-    }, server, InGame.prepare(svc.root, inst, bridge));
+    }, server, jvm).catch((e) => { if (!svc.running.has(id)) hud.closed(id); throw e; });
     if (over) return warnings;
     presence.set({ details: `Joue à Minecraft ${inst.mc}`, state: inst.name, startTimestamp: Date.now() });
     if (svc.db.settings.minimizeOnPlay) setTimeout(() => !over && win && !win.isDestroyed() && win.minimize(), 4000);
@@ -323,6 +310,22 @@ app.whenReady().then(() => {
     if (kind === 'rp' || kind === 'sh') return M.mrSearch({ q, mc: inst.mc, type: kind === 'sh' ? 'shader' : 'resourcepack', offset });
     return M.mrSearch({ q, mc: inst.mc, loader: inst.loader, offset });
   });
+  handle('hud:get', () => ({ items: HudMod.ITEMS, hud: hud.get(), ok: Object.fromEntries(svc.db.instances.map((i) => [i.id, HudMod.supported(i)])) }));
+  handle('hud:set', (h) => { svc.setSettings({ hud: HudMod.clean(h) }); hud.changed(); });
+  handle('hud:instance', (id, on) => { svc.inst(id).hudOff = !on; svc.save(); });
+  handle('pvprp:open', (id) => {
+    svc.inst(id);
+    PvpRp.open({
+      dir: path.join(svc.root, 'instances', id, 'resourcepacks'), tmp: path.join(svc.root, 'cache', 'pvprp'), parent: win,
+      onState: (s) => send('pvprp', { id, ...s }),
+      onAdd: (file, title) => {
+        const i = svc.inst(id);
+        i.resourcepacks = (i.resourcepacks || []).filter((x) => x.file !== file);
+        i.resourcepacks.push({ source: 'pvprp', id: file, slug: file, title, file });
+        svc.save();
+      },
+    });
+  });
   handle('rp:install', (id, ref) => svc.installPack(id, ref));
   handle('rp:remove', (id, file) => svc.removePack(id, file));
   handle('sh:install', (id, ref) => svc.installPack(id, ref, 'shaderpacks'));
@@ -351,14 +354,16 @@ app.whenReady().then(() => {
     return true;
   });
 
-  handle('update:state', updateState);
-  handle('update:check', async () => { await checkForUpdates(); return updateState(); });
-  handle('update:install', () => { setImmediate(() => autoUpdater.quitAndInstall()); return true; });
+  handle('update:state', () => updater.state());
+  handle('update:check', async () => { await updater.check(); return updater.state(); });
+  handle('update:install', () => { updater.install(); return true; });
+  handle('update:later', () => updater.later());
 });
 
 app.on('window-all-closed', () => app.quit());
 // Le serveur est toujours arrêté proprement (monde sauvegardé) avant de quitter.
 app.on('before-quit', (e) => {
+  if (hud) hud.stop();
   if (!host || !host.child) return;
   e.preventDefault();
   host.stop().then(() => app.quit());

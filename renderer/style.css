@@ -245,3 +245,17 @@ input[type="color"] { cursor: pointer; }
 
 .plan { padding-left: 20px; } .plan li { margin: 4px 0; }
 .brcard { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+#upd-screen { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #08060df2; }
+#upd-screen .card { width: 420px; padding: 28px; text-align: center; }
+#upd-screen [hidden] { display: none; }
+.updbar { height: 6px; margin: 18px 0; border-radius: 3px; background: #ffffff1a; overflow: hidden; }
+.updbar i { display: block; height: 100%; background: #8b5cf6; transition: width .2s; }
+
+.hview { position: relative; width: 100%; max-width: 900px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; border: 1px solid var(--line2); background: linear-gradient(#6d9fe8, #b9d3f7 55%, #5b8a3c 55%, #3f6a29); }
+.hel { position: absolute; left: 0; top: 0; transform-origin: 0 0; padding: 4px; font: 8px/11px monospace; white-space: pre; overflow: hidden; color: var(--ht); background: var(--hb); cursor: grab; touch-action: none; user-select: none; }
+.hel.sel { outline: 1px dashed #fff; } .hel.bare { background: none; padding: 0; } .hel .acc { color: var(--ha); }
+.hk { display: grid; grid-template-columns: repeat(3, 20px); gap: 2px; margin-bottom: 2px; } .hk b { height: 20px; display: grid; place-items: center; background: var(--hb); font-weight: 400; } .hk.two { grid-template-columns: 31px 31px; } .hk.two b { height: 16px; font-size: 7px; } .hk.one { grid-template-columns: 64px; } .hk.one b { height: 10px; }
+.ha { display: flex; gap: 4px; align-items: center; height: 18px; } .ha i { width: 14px; height: 14px; background: #7fd6d2; } .hi { display: grid; grid-template-columns: repeat(9, 17px); gap: 1px; } .hi i { height: 17px; background: #ffffff30; }
+.hd i { display: block; margin: 0 auto; } .hd i:nth-child(1) { width: 16px; height: 16px; background: #c69a7b; } .hd i:nth-child(2) { width: 32px; height: 24px; background: #2fa5a5; } .hd i:nth-child(3) { width: 16px; height: 24px; background: #3f3a94; }
+.hbar { position: absolute; left: 31%; bottom: 0; width: 38%; height: 6%; background: #0008; border: 1px solid #fff5; pointer-events: none; }
